@@ -175,12 +175,13 @@ $('clear').onclick=()=>{const b=$('clear');
   if(b.dataset.armed){st.tiers.forEach(t=>t.i=[]);st.pool=[];st.imgs={};delete b.dataset.armed;b.textContent='Clear all items';save();render()}
   else{b.dataset.armed=1;b.textContent='Click again to clear';setTimeout(()=>{delete b.dataset.armed;b.textContent='Clear all items'},3000)}};
 $('copytheirs').onclick=()=>{if(!them)return;
-  const have=new Set([...st.pool,...st.tiers.flatMap(t=>t.i)]);
+  const have=new Set([...st.pool,...st.tiers.flatMap(t=>t.i)]);let wait=0,n=0;
   for(const x of [...them.p,...them.t.flatMap(r=>r.i)]){
     if(have.has(x))continue;const m=IMG.exec(x);
-    if(m){if(!theirImgs[m[1]])continue;st.imgs[m[1]]=theirImgs[m[1]];sendImg(m[1])}
-    st.pool.push(x);have.add(x)}
-  save();render()};
+    if(m){if(!theirImgs[m[1]]){wait++;continue}st.imgs[m[1]]=theirImgs[m[1]]}
+    st.pool.push(x);have.add(x);n++}
+  save();render();
+  $('upmsg').textContent=`Copied ${n} item${n==1?'':'s'}.`+(wait?` ${wait} image${wait==1?' is':'s are'} still loading; press Copy again in a moment for the rest.`:'')};
 
 function gcImgs(){const used=new Set([...st.pool,...st.tiers.flatMap(t=>t.i)]);for(const id in st.imgs)if(!used.has('img:'+id))delete st.imgs[id]}
 
@@ -220,8 +221,53 @@ $('nick').addEventListener('input',()=>{st.nick=$('nick').value.slice(0,24);save
 $('newcode').onclick=()=>{$('code').value=rid().slice(0,6)};
 $('join').onclick=()=>linkUp();
 const status=h=>{$('status').innerHTML=h};
-const send=m=>{if(conn&&conn.open)try{conn.send(m)}catch(e){}};
-function sendImg(id){if(st.imgs[id])send({k:'img',id,d:st.imgs[id]})}
+// PeerJS's JSON channel rejects any single message over ~16 KB, so every message is
+// split into small frames and rebuilt on the other side. Frames go out through a queue
+// paced by the channel's buffer. Images wait in their own queue behind list updates, and
+// the receiver asks again for any image it still lacks, so a lost one heals itself.
+const CHUNK=12000;
+const frames=[], outQ=new Set();let pumping=null,mseq=0;
+function frame(m){
+  const s=JSON.stringify(m);
+  if(s.length<=CHUNK){frames.push(m);return}
+  const mid=(++mseq).toString(36)+rid().slice(0,4),n=Math.ceil(s.length/CHUNK);
+  for(let i=0;i<n;i++)frames.push({k:'part',mid,i,n,d:s.slice(i*CHUNK,(i+1)*CHUNK)});
+}
+function send(m){if(!conn||!conn.open)return;frame(m);pump()}
+function sendImg(id){if(st.imgs[id]){outQ.add(id);pump()}}
+function pump(){
+  if(pumping)return;
+  pumping=setTimeout(()=>{pumping=null;
+    if(!conn||!conn.open){frames.length=0;outQ.clear();return}
+    const dc=conn.dataChannel;
+    while(!dc||dc.bufferedAmount<256*1024){
+      if(!frames.length){
+        if(!outQ.size)break;
+        const id=outQ.values().next().value;outQ.delete(id);
+        if(st.imgs[id])frame({k:'img',id,d:st.imgs[id]});
+        continue}
+      try{conn.send(frames[0]);frames.shift()}catch(e){break}
+    }
+    if(frames.length||outQ.size)pump();
+  },frames.length||outQ.size?30:0);
+}
+const parts=new Map(); // mid -> {n, got, d:[]}
+function onPart(m){
+  if(typeof m.mid!=='string'||m.mid.length>20||!Number.isInteger(m.n)||m.n<1||m.n>60||!Number.isInteger(m.i)||m.i<0||m.i>=m.n||typeof m.d!=='string'||m.d.length>CHUNK)return;
+  let p=parts.get(m.mid);
+  if(!p){if(parts.size>200)parts.delete(parts.keys().next().value);p={n:m.n,got:0,d:[]};parts.set(m.mid,p)}
+  if(p.d[m.i]==null){p.d[m.i]=m.d;p.got++}
+  if(p.got===p.n){parts.delete(m.mid);try{const whole=JSON.parse(p.d.join(''));if(whole&&whole.k!=='part')onData(whole)}catch(e){}}
+}
+const asked=new Map(); // id -> time we last asked for it
+function missing(){if(!them)return[];const out=[];for(const x of [...them.p,...them.t.flatMap(r=>r.i)]){const m=IMG.exec(x);if(m&&!theirImgs[m[1]])out.push(m[1])}return out}
+function askMissing(){
+  if(!conn||!conn.open)return;
+  const now=Date.now(),ids=missing().filter(id=>now-(asked.get(id)||0)>6000).slice(0,40);
+  if(!ids.length)return;
+  ids.forEach(id=>asked.set(id,now));send({k:'need',ids});
+}
+setInterval(askMissing,1500);
 let pubTimer=null;
 function publish(){clearTimeout(pubTimer);pubTimer=setTimeout(()=>send({k:'state',s:{n:st.nick||'',t:st.tiers.map(r=>[r.l,r.c,r.i]),p:st.pool}}),60)}
 
@@ -247,25 +293,27 @@ function linkUp(){
 function attach(c){
   if(conn&&conn!==c)conn.close();
   conn=c;
-  c.on('open',()=>{status(`Linked in room <b>${esc(st.code)}</b>.`);for(const id in st.imgs)sendImg(id);publish()});
+  c.on('open',()=>{status(`Linked in room <b>${esc(st.code)}</b>.`);frames.length=0;outQ.clear();asked.clear();parts.clear();publish()});
   c.on('data',onData);
   c.on('close',()=>{if(conn!==c)return;conn=null;them=null;theirImgs={};renderTheirs();
     status(`Your partner left room <b>${esc(st.code)}</b>.`+(peer&&peer.id===PREFIX+st.code?' Waiting for them to come back…':' Press <b>Link up</b> to reconnect.'))});
 }
 function onData(m){
   if(!m||typeof m!=='object')return;
-  if(m.k==='img'&&typeof m.id==='string'&&/^[A-Za-z0-9]{6,32}$/.test(m.id)&&typeof m.d==='string'&&m.d.length<=MAXIMG&&DATAURL.test(m.d)){theirImgs[m.id]=m.d;renderTheirs();return}
+  if(m.k==='part'){onPart(m);return}
+  if(m.k==='img'&&typeof m.id==='string'&&/^[A-Za-z0-9]{6,32}$/.test(m.id)&&typeof m.d==='string'&&m.d.length<=MAXIMG&&DATAURL.test(m.d)){theirImgs[m.id]=m.d;asked.delete(m.id);renderTheirs();return}
+  if(m.k==='need'&&Array.isArray(m.ids)){m.ids.slice(0,100).forEach(id=>typeof id==='string'&&sendImg(id));return}
   if(m.k==='state'&&m.s&&typeof m.s==='object'){
     const s=m.s,strs=a=>Array.isArray(a)?a.filter(x=>typeof x==='string').slice(0,500).map(x=>x.slice(0,40)):[];
     them={n:typeof s.n==='string'?s.n.slice(0,24):'',t:Array.isArray(s.t)?s.t.slice(0,20).map(r=>({l:String(r?.[0]??'').slice(0,16),c:String(r?.[1]??''),i:strs(r?.[2])})):[],p:strs(s.p)};
-    renderTheirs();
+    renderTheirs();askMissing();
   }
 }
 let rt=null;
 function renderTheirs(){clearTimeout(rt);rt=setTimeout(()=>{
   if(!them){$('theirname').textContent='Their list';$('theirsub').textContent=conn?'connecting…':'not linked';
     $('theirboard').innerHTML='<div class="empty"><b>Waiting for a partner</b>Link up with the same room code and their list appears here, live.</div>';return}
-  $('theirname').textContent=(them.n.trim()||'Partner')+"'s list";$('theirsub').textContent='live';
+  $('theirname').textContent=(them.n.trim()||'Partner')+"'s list";const miss=missing().length;$('theirsub').textContent=miss?`live · loading ${miss} image${miss==1?'':'s'}…`:'live';
   $('theirboard').innerHTML=`<div class="board">${boardHtml(them.t,false,theirImgs)}</div><div class="drop pool" data-empty="Nothing unranked">${itemsHtml(them.p,'',false,theirImgs)}</div>`;
 },30)}
 
