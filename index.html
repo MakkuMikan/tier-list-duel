@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tier list duel</title>
+<meta name="description" content="Make a tier list side by side with a friend. Link up with a room code and watch their list update live.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Archivo:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f1ea,#15161a);--card:light-dark(#fff,#1f2026);--ink:light-dark(#16171b,#eceae4);--mute:light-dark(#6a6a70,#9a9aa2);--line:light-dark(#d9d4c8,#33343c);--acc:#ff4f2e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+header{background:#16171b;color:#f4f1ea;padding:14px 20px;display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center}
+h1{font:28px/1.05 'Archivo Black',sans-serif;margin:0;flex:1 1 220px}
+h1 span{color:var(--acc)}
+.link{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+input,button{font:inherit;font-size:16px;border-radius:8px;min-height:44px}
+input{border:2px solid var(--line);background:var(--card);color:var(--ink);padding:0 12px}
+header input{background:#25262c;border-color:#3a3b43;color:#f4f1ea;width:130px}
+button{border:0;background:var(--acc);color:#fff;font-weight:600;padding:0 16px;cursor:pointer}
+button.ghost{background:transparent;color:inherit;border:2px solid currentColor;opacity:.8}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#status{font-size:14px;color:#b8b6ae;flex-basis:100%}
+#status b{color:#f4f1ea}
+main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;padding:20px;max-width:1500px;margin:0 auto}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+.side h2{font:20px/1.1 'Archivo Black',sans-serif;margin:0 0 10px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.side h2 small{font:400 14px Archivo,sans-serif;color:var(--mute)}
+.board{border:2px solid #16171b;border-radius:10px;overflow:hidden;background:var(--card)}
+.row{display:grid;grid-template-columns:76px minmax(0,1fr);min-height:64px;border-top:2px solid #16171b}
+.row:first-child{border-top:0}
+.lab{display:grid;place-items:center;font:22px/1 'Archivo Black',sans-serif;color:#16171b;padding:4px;text-align:center;word-break:break-word}
+.lab[contenteditable]{cursor:text}
+.drop{display:flex;flex-wrap:wrap;gap:6px;padding:8px;align-content:flex-start}
+.drop.over{background:light-dark(#fff3d6,#2c2a22)}
+.item{background:light-dark(#16171b,#eceae4);color:light-dark(#f4f1ea,#16171b);padding:8px 12px;border-radius:6px;font-weight:600;font-size:15px;cursor:grab;user-select:none;max-width:100%;overflow-wrap:anywhere;touch-action:manipulation}
+.item.pic{padding:0;background:none;overflow:hidden;line-height:0}
+.item.pic img{width:72px;height:72px;object-fit:cover;display:block;pointer-events:none;background:var(--line)}
+.item.sel{outline:3px solid var(--acc);outline-offset:1px}
+.item.dragging{opacity:.4}
+.theirs .item{cursor:default}
+.pool{margin-top:12px;border:2px dashed var(--line);border-radius:10px;min-height:70px}
+.pool.filedrop{outline:3px dashed var(--acc)}
+.pool:empty::before{content:attr(data-empty);color:var(--mute);font-size:14px;padding:6px}
+.add{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;align-items:center}
+.add input{flex:1 1 200px}
+label.up{display:inline-flex;align-items:center;border-radius:8px;min-height:44px;padding:0 16px;font-weight:600;cursor:pointer;border:2px solid var(--acc);color:var(--acc)}
+label.up:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+label.up input{position:absolute;opacity:0;width:1px;height:1px}
+#upmsg{font-size:14px;color:var(--mute);flex-basis:100%}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.tools button{background:transparent;color:var(--ink);border:2px solid var(--line);font-size:14px;min-height:40px}
+.empty{border:2px dashed var(--line);border-radius:10px;padding:40px 20px;text-align:center;color:var(--mute)}
+.empty b{display:block;font:22px/1.2 'Archivo Black',sans-serif;color:var(--ink);margin-bottom:6px}
+.help{font-size:13px;color:var(--mute);margin:10px 0 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>Tier list <span>duel</span></h1>
+  <div class="link">
+    <input id="nick" maxlength="24" placeholder="Your name" aria-label="Your name">
+    <input id="code" maxlength="20" placeholder="Room code" aria-label="Room code">
+    <button id="join">Link up</button>
+    <button id="newcode" class="ghost">New code</button>
+  </div>
+  <div id="status">Pick a room code and send it to your partner. You both press <b>Link up</b>.</div>
+</header>
+
+<main>
+  <section class="side mine">
+    <h2>Your list <small>drag items, or tap one then tap a tier</small></h2>
+    <div class="board" id="myboard"></div>
+    <div class="drop pool" id="pool" data-tier="pool" data-empty="Unranked items land here"></div>
+    <form class="add" id="addform">
+      <input id="newitem" maxlength="200" placeholder="Add text items (comma-separated)" aria-label="New item">
+      <button type="submit">Add</button>
+      <label class="up">Add images<input type="file" id="files" accept="image/png,image/jpeg,image/gif,image/webp" multiple></label>
+      <span id="upmsg">Drop a bunch of images at once onto the page, or straight onto a tier. Pasting works too.</span>
+    </form>
+    <div class="tools">
+      <button id="copytheirs" type="button">Copy their items into my pool</button>
+      <button id="unrank" type="button">Unrank everything</button>
+      <button id="clear" type="button">Clear all items</button>
+    </div>
+    <p class="help">Click a tier's letter to rename it. Drop an item on the dashed area to unrank it; double-click an item to delete it.</p>
+  </section>
+
+  <section class="side theirs">
+    <h2><span id="theirname">Their list</span> <small id="theirsub">not linked</small></h2>
+    <div id="theirboard"><div class="empty"><b>Waiting for a partner</b>Link up with the same room code and their list appears here, live.</div></div>
+  </section>
+</main>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+{
+const TIERS=[['S','#ff7f7f'],['A','#ffbf7f'],['B','#ffdf7f'],['C','#ffff7f'],['D','#bfff7f'],['F','#7fbfff']];
+const KEY='tierduel.p2p.v1', PREFIX='tierduel-v1-';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const IMG=/^img:([A-Za-z0-9]{6,32})$/;
+const DATAURL=/^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/;
+const MAXIMG=400000;
+
+let st;
+try{st=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!st||!Array.isArray(st.tiers)) st={nick:'',code:'',tiers:TIERS.map(([l,c])=>({l,c,i:[]})),pool:['Pizza','Tacos','Sushi','Burgers','Pasta','Ramen'],imgs:{}};
+st.imgs=st.imgs||{};
+let saveWarned=false;
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){if(!saveWarned){saveWarned=true;$('upmsg').textContent='Your browser storage is full, so this list will not survive a reload. It still works and syncs.'}}};
+
+let sel=null, them=null, theirImgs={};
+const listOf=t=>t==='pool'?st.pool:st.tiers[t].i;
+
+function itemsHtml(arr,tier,mine,imgs){
+  return arr.map((t,i)=>{const m=IMG.exec(t);const src=m&&imgs[m[1]];
+    const body=m?(src?`<img src="${esc(src)}" alt="">`:'<img alt="">'):esc(t);
+    return `<div class="item${m?' pic':''}${mine&&sel&&sel.tier==tier&&sel.idx==i?' sel':''}" ${mine?`draggable="true" data-tier="${tier}" data-idx="${i}"`:''}>${body}</div>`}).join('');
+}
+function boardHtml(tiers,mine,imgs){
+  return tiers.map((r,ti)=>`<div class="row"><div class="lab" style="background:${/^#[0-9a-f]{6}$/i.test(r.c)?r.c:'#ccc'}" ${mine?`contenteditable="plaintext-only" spellcheck="false" data-lab="${ti}"`:''}>${esc(r.l)}</div><div class="drop" ${mine?`data-tier="${ti}"`:''}>${itemsHtml(r.i,ti,mine,imgs)}</div></div>`).join('');
+}
+function renderMine(){
+  $('myboard').innerHTML=boardHtml(st.tiers,true,st.imgs);
+  $('pool').innerHTML=itemsHtml(st.pool,'pool',true,st.imgs);
+}
+function render(){renderMine();publish()}
+
+function move(from,idx,to,before){
+  const src=listOf(from);const [it]=src.splice(idx,1);if(it==null)return;
+  const dst=listOf(to);let at=before==null?dst.length:before;
+  if(from===to&&before!=null&&idx<before)at--;
+  dst.splice(at,0,it);sel=null;save();render();
+}
+const tierOf=el=>el.dataset.tier==='pool'?'pool':+el.dataset.tier;
+
+// drag items
+let drag=null;
+document.addEventListener('dragstart',e=>{const el=e.target.closest?.('.mine .item');if(!el)return;drag={tier:tierOf(el),idx:+el.dataset.idx};el.classList.add('dragging');e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain','x')});
+document.addEventListener('dragend',()=>{drag=null;document.querySelectorAll('.dragging,.over').forEach(n=>n.classList.remove('dragging','over'))});
+const hasFiles=e=>[...(e.dataTransfer?.types||[])].includes('Files');
+document.addEventListener('dragover',e=>{
+  if(hasFiles(e)){e.preventDefault();$('pool').classList.add('filedrop');return}
+  const d=e.target.closest?.('.mine .drop');if(!d||!drag)return;e.preventDefault();
+  document.querySelectorAll('.over').forEach(n=>n!==d&&n.classList.remove('over'));d.classList.add('over')});
+document.addEventListener('dragleave',e=>{if(!e.relatedTarget)$('pool').classList.remove('filedrop')});
+document.addEventListener('drop',e=>{
+  const d=e.target.closest?.('.mine .drop');
+  if(hasFiles(e)){e.preventDefault();$('pool').classList.remove('filedrop');addImages(e.dataTransfer.files,d?tierOf(d):'pool');return}
+  if(!d||!drag)return;e.preventDefault();
+  const onItem=e.target.closest('.item');
+  move(drag.tier,drag.idx,tierOf(d),onItem?+onItem.dataset.idx:null)});
+
+// tap to select, tap a tier to place
+document.querySelector('.mine').addEventListener('click',e=>{
+  const it=e.target.closest('.item');
+  if(it){const t=tierOf(it),i=+it.dataset.idx;
+    if(sel&&!(sel.tier===t&&sel.idx===i)){move(sel.tier,sel.idx,t,i);return}
+    sel=sel&&sel.tier===t&&sel.idx===i?null:{tier:t,idx:i};renderMine();return}
+  const d=e.target.closest('.drop');
+  if(d&&sel)move(sel.tier,sel.idx,tierOf(d),null);
+});
+document.querySelector('.mine').addEventListener('dblclick',e=>{const it=e.target.closest('.item');if(!it)return;listOf(tierOf(it)).splice(+it.dataset.idx,1);sel=null;gcImgs();save();render()});
+
+$('myboard').addEventListener('input',e=>{const l=e.target.dataset.lab;if(l==null)return;st.tiers[+l].l=e.target.textContent.slice(0,16);save();publish()});
+$('myboard').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.dataset.lab!=null){e.preventDefault();e.target.blur()}});
+
+$('addform').addEventListener('submit',e=>{e.preventDefault();
+  const v=$('newitem').value.split(',').map(s=>s.trim().slice(0,40)).filter(s=>s&&!IMG.test(s));
+  st.pool.push(...v);$('newitem').value='';save();render()});
+$('unrank').onclick=()=>{st.tiers.forEach(t=>{st.pool.push(...t.i);t.i=[]});save();render()};
+$('clear').onclick=()=>{const b=$('clear');
+  if(b.dataset.armed){st.tiers.forEach(t=>t.i=[]);st.pool=[];st.imgs={};delete b.dataset.armed;b.textContent='Clear all items';save();render()}
+  else{b.dataset.armed=1;b.textContent='Click again to clear';setTimeout(()=>{delete b.dataset.armed;b.textContent='Clear all items'},3000)}};
+$('copytheirs').onclick=()=>{if(!them)return;
+  const have=new Set([...st.pool,...st.tiers.flatMap(t=>t.i)]);
+  for(const x of [...them.p,...them.t.flatMap(r=>r.i)]){
+    if(have.has(x))continue;const m=IMG.exec(x);
+    if(m){if(!theirImgs[m[1]])continue;st.imgs[m[1]]=theirImgs[m[1]];sendImg(m[1])}
+    st.pool.push(x);have.add(x)}
+  save();render()};
+
+function gcImgs(){const used=new Set([...st.pool,...st.tiers.flatMap(t=>t.i)]);for(const id in st.imgs)if(!used.has('img:'+id))delete st.imgs[id]}
+
+// --- images ---
+const rid=()=>Array.from(crypto.getRandomValues(new Uint8Array(10)),b=>'abcdefghijklmnopqrstuvwxyz0123456789'[b%36]).join('');
+function toDataUrl(blob){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(blob)})}
+function shrink(file){
+  return new Promise(res=>{
+    if(file.type==='image/gif'){res(file);return}
+    const img=new Image(),u=URL.createObjectURL(file);
+    img.onload=()=>{const k=Math.min(1,240/Math.max(img.width,img.height));const c=document.createElement('canvas');
+      c.width=Math.max(1,Math.round(img.width*k));c.height=Math.max(1,Math.round(img.height*k));
+      c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);
+      c.toBlob(b=>res(b||file),'image/webp',.82)};
+    img.onerror=()=>{URL.revokeObjectURL(u);res(file)};img.src=u});
+}
+async function addImages(files,tier='pool'){
+  files=[...files].filter(f=>/^image\/(png|jpeg|gif|webp)$/.test(f.type));
+  if(!files.length)return;
+  let added=0,skipped=0;
+  for(const f of files){
+    try{const d=await toDataUrl(await shrink(f));
+      if(d.length>MAXIMG||!DATAURL.test(d)){skipped++;continue}
+      const id=rid();st.imgs[id]=d;listOf(tier).push('img:'+id);sendImg(id);added++}
+    catch(e){skipped++}
+  }
+  save();render();
+  $('upmsg').textContent=`Added ${added} image${added==1?'':'s'}.`+(skipped?` Skipped ${skipped} (too big or unreadable; big GIFs can't be shrunk).`:'');
+}
+$('files').addEventListener('change',e=>{addImages(e.target.files);e.target.value=''});
+document.addEventListener('paste',e=>{if(e.target.closest&&e.target.closest('input,[contenteditable]'))return;const f=[...(e.clipboardData?.files||[])];if(f.length){e.preventDefault();addImages(f)}});
+
+// --- linking (peer to peer) ---
+let peer=null, conn=null;
+$('nick').value=st.nick||'';$('code').value=st.code||'';
+$('nick').addEventListener('input',()=>{st.nick=$('nick').value.slice(0,24);save();publish()});
+$('newcode').onclick=()=>{$('code').value=rid().slice(0,6)};
+$('join').onclick=()=>linkUp();
+const status=h=>{$('status').innerHTML=h};
+const send=m=>{if(conn&&conn.open)try{conn.send(m)}catch(e){}};
+function sendImg(id){if(st.imgs[id])send({k:'img',id,d:st.imgs[id]})}
+let pubTimer=null;
+function publish(){clearTimeout(pubTimer);pubTimer=setTimeout(()=>send({k:'state',s:{n:st.nick||'',t:st.tiers.map(r=>[r.l,r.c,r.i]),p:st.pool}}),60)}
+
+function linkUp(){
+  if(typeof Peer==='undefined'){status('Could not load the linking library. Check your connection and reload.');return}
+  const code=$('code').value.trim().toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,20);
+  if(!code){status('Type a room code first, or press <b>New code</b>.');return}
+  $('code').value=code;st.code=code;save();
+  if(conn)conn.close();if(peer)peer.destroy();conn=null;them=null;theirImgs={};renderTheirs();
+  const hostId=PREFIX+code;
+  status('Connecting…');
+  peer=new Peer(hostId);
+  peer.on('open',()=>status(`Room <b>${esc(code)}</b> is open. Waiting for your partner to link up with the same code…`));
+  peer.on('connection',c=>attach(c));
+  peer.on('error',e=>{
+    if(e.type==='unavailable-id'){ // someone already hosts this code: join them
+      peer.destroy();peer=new Peer();
+      peer.on('open',()=>attach(peer.connect(hostId,{serialization:'json',reliable:true})));
+      peer.on('error',e2=>status(e2.type==='peer-unavailable'?'The other person left that room. Press <b>Link up</b> to try again.':'Connection problem ('+esc(e2.type)+'). Press <b>Link up</b> to retry.'));
+    }else status('Connection problem ('+esc(e.type)+'). Press <b>Link up</b> to retry.');
+  });
+}
+function attach(c){
+  if(conn&&conn!==c)conn.close();
+  conn=c;
+  c.on('open',()=>{status(`Linked in room <b>${esc(st.code)}</b>.`);for(const id in st.imgs)sendImg(id);publish()});
+  c.on('data',onData);
+  c.on('close',()=>{if(conn!==c)return;conn=null;them=null;theirImgs={};renderTheirs();
+    status(`Your partner left room <b>${esc(st.code)}</b>.`+(peer&&peer.id===PREFIX+st.code?' Waiting for them to come back…':' Press <b>Link up</b> to reconnect.'))});
+}
+function onData(m){
+  if(!m||typeof m!=='object')return;
+  if(m.k==='img'&&typeof m.id==='string'&&/^[A-Za-z0-9]{6,32}$/.test(m.id)&&typeof m.d==='string'&&m.d.length<=MAXIMG&&DATAURL.test(m.d)){theirImgs[m.id]=m.d;renderTheirs();return}
+  if(m.k==='state'&&m.s&&typeof m.s==='object'){
+    const s=m.s,strs=a=>Array.isArray(a)?a.filter(x=>typeof x==='string').slice(0,500).map(x=>x.slice(0,40)):[];
+    them={n:typeof s.n==='string'?s.n.slice(0,24):'',t:Array.isArray(s.t)?s.t.slice(0,20).map(r=>({l:String(r?.[0]??'').slice(0,16),c:String(r?.[1]??''),i:strs(r?.[2])})):[],p:strs(s.p)};
+    renderTheirs();
+  }
+}
+let rt=null;
+function renderTheirs(){clearTimeout(rt);rt=setTimeout(()=>{
+  if(!them){$('theirname').textContent='Their list';$('theirsub').textContent=conn?'connecting…':'not linked';
+    $('theirboard').innerHTML='<div class="empty"><b>Waiting for a partner</b>Link up with the same room code and their list appears here, live.</div>';return}
+  $('theirname').textContent=(them.n.trim()||'Partner')+"'s list";$('theirsub').textContent='live';
+  $('theirboard').innerHTML=`<div class="board">${boardHtml(them.t,false,theirImgs)}</div><div class="drop pool" data-empty="Nothing unranked">${itemsHtml(them.p,'',false,theirImgs)}</div>`;
+},30)}
+
+renderMine();
+}
+</script>
+</body>
+</html>
